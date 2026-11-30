@@ -4,6 +4,7 @@ import com.sun.net.httpserver.*;
 import java.net.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
@@ -19,7 +20,7 @@ public final class Dashboard implements AutoCloseable {
             // Read the latest result and its failure count atomically.
             synchronized (history) {
                 var latest = history.latest();
-                targets = config.targets().stream().map(t ->
+                targets = monitor.registry().snapshot().stream().map(t ->
                         "{\"id\":" + Json.quote(t.id())
                         + ",\"host\":" + Json.quote(t.host())
                         + ",\"port\":" + t.port()
@@ -32,6 +33,7 @@ public final class Dashboard implements AutoCloseable {
             }
             send(exchange, 200, "application/json", "{\"intervalSeconds\":" + config.intervalSeconds() + ",\"error\":" + Json.quote(monitor.error()) + ",\"targets\":[" + targets + "]}");
         });
+        server.createContext("/api/targets", exchange -> mutate(exchange, config.port(), monitor.registry()));
         server.createContext("/api/history", exchange -> {
             if (!valid(exchange, "/api/history")) return;
             send(exchange, 200, "application/json", history.recent().stream().map(Json::result).collect(Collectors.joining(",", "[", "]")));
@@ -43,6 +45,52 @@ public final class Dashboard implements AutoCloseable {
                 send(exchange, 200, "text/html", new String(in.readAllBytes(), StandardCharsets.UTF_8));
             }
         });
+    }
+    private static void mutate(HttpExchange e, int port, TargetRegistry registry) throws IOException {
+        if (!e.getRequestURI().getPath().equals("/api/targets")) { send(e, 404, "text/plain", "Not found"); return; }
+        String method = e.getRequestMethod();
+        if (!Set.of("POST", "PUT", "DELETE").contains(method)) {
+            e.getResponseHeaders().set("Allow", "POST, PUT, DELETE");
+            send(e, 405, "text/plain", "Method not allowed"); return;
+        }
+        // Loopback binding alone does not prevent browser cross-origin writes or DNS rebinding.
+        String host = e.getRequestHeaders().getFirst("Host");
+        String origin = e.getRequestHeaders().getFirst("Origin");
+        var hosts = Set.of("127.0.0.1:" + port, "localhost:" + port);
+        if (host == null || !hosts.contains(host) || (origin != null && !origin.equals("http://" + host))
+                || !"1".equals(e.getRequestHeaders().getFirst("X-NetPulse-Action"))) {
+            send(e, 403, "text/plain", "Local same-origin requests only"); return;
+        }
+        String type = e.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.split(";", 2)[0].trim().equalsIgnoreCase("application/x-www-form-urlencoded")) {
+            send(e, 415, "text/plain", "Expected form data"); return;
+        }
+        byte[] bytes = e.getRequestBody().readNBytes(8193);
+        if (bytes.length > 8192) { send(e, 413, "text/plain", "Request too large"); return; }
+        try {
+            Map<String,String> fields = new HashMap<>();
+            for (String part : new String(bytes, StandardCharsets.UTF_8).split("&")) {
+                String[] pair = part.split("=", 2);
+                if (pair.length != 2 || fields.putIfAbsent(URLDecoder.decode(pair[0], StandardCharsets.UTF_8),
+                        URLDecoder.decode(pair[1], StandardCharsets.UTF_8)) != null)
+                    throw new IllegalArgumentException("Invalid form data");
+            }
+            if (method.equals("DELETE")) registry.remove(required(fields, "id"));
+            else {
+                var target = new Target(required(fields, "id"), required(fields, "host").strip(),
+                        Integer.parseInt(required(fields, "port")), Target.Protocol.valueOf(required(fields, "protocol")),
+                        fields.getOrDefault("path", ""));
+                registry.replace(method.equals("PUT") ? required(fields, "oldId") : null, target);
+            }
+            send(e, method.equals("POST") ? 201 : 200, "application/json", "{\"ok\":true}");
+        } catch (NoSuchElementException ex) { send(e, 404, "text/plain", ex.getMessage()); }
+        catch (IllegalArgumentException ex) { send(e, 400, "text/plain", ex.getMessage()); }
+        catch (IOException ex) { send(e, 500, "text/plain", "Could not persist target registry"); }
+    }
+    private static String required(Map<String,String> fields, String key) {
+        String value = fields.get(key);
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing " + key);
+        return value;
     }
     private static boolean valid(HttpExchange e, String path) throws IOException {
         if (!e.getRequestURI().getPath().equals(path)) { send(e, 404, "text/plain", "Not found"); return false; }

@@ -9,7 +9,9 @@ public final class Main {
         Path historyPath = Path.of(args.length > 1 ? args[1] : "data/history.csv");
         Config config = Config.load(configPath);
         History history = new History(historyPath, config.historyLimit());
-        try (Monitor monitor = new Monitor(config, history); Dashboard web = new Dashboard(config, history, monitor)) {
+        var registry = new TargetRegistry(config.targets(), config.historyLimit(),
+                historyPath.resolveSibling("targets.properties"), history.latest().keySet());
+        try (Monitor monitor = new Monitor(config, history, registry); Dashboard web = new Dashboard(config, history, monitor)) {
             var stop = new CountDownLatch(1);
             Runtime.getRuntime().addShutdownHook(new Thread(stop::countDown));
             web.start(); monitor.start();

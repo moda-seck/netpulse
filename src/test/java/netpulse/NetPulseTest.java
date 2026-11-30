@@ -13,6 +13,14 @@ public class NetPulseTest {
         if (!condition) throw new AssertionError(name);
         System.out.println("PASS " + name); count++;
     }
+    static HttpResponse<String> mutate(HttpClient client, String uri, String method, String form, boolean header, String origin) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create(uri+"/api/targets"))
+                .header("Content-Type","application/x-www-form-urlencoded")
+                .method(method,HttpRequest.BodyPublishers.ofString(form));
+        if(header) builder.header("X-NetPulse-Action","1");
+        if(origin != null) builder.header("Origin",origin);
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
     public static void main(String[] args) throws Exception {
         var probe = new TcpProbe(); int port;
         try (var socket = new ServerSocket(0, 8, InetAddress.getLoopbackAddress())) {
@@ -95,6 +103,29 @@ public class NetPulseTest {
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/")).build(),HttpResponse.BodyHandlers.ofString()).body().contains("NetPulse"),"dashboard resource");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/missing")).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==404,"unknown route");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/status")).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==405,"read-only API");
+        }
+        var registryFile = tmp.resolve("targets.properties");
+        var registry = new TargetRegistry(cfg.targets(), cfg.historyLimit(), registryFile, java.util.Set.of());
+        try (var monitor = new Monitor(cfg, hist, registry); var web = new Dashboard(cfg, hist, monitor)) {
+            web.start();
+            var client = HttpClient.newHttpClient();
+            String uri = "http://127.0.0.1:" + httpPort;
+            String form = "id=new-http&host=127.0.0.1&port="+httpPort+"&protocol=HTTP&path=%2F";
+            require(mutate(client, uri, "POST", form, false, null).statusCode()==403, "mutation requires action header");
+            require(mutate(client, uri, "POST", form, true, "https://evil.example").statusCode()==403, "cross-origin write rejected");
+            require(mutate(client, uri, "POST", form.replace("host=127.0.0.1", "host=+127.0.0.1+"), true, null).statusCode()==201, "add target API with surrounding host spaces");
+            require(registry.snapshot().stream().anyMatch(t -> t.id().equals("new-http") && t.host().equals("127.0.0.1")), "host normalized before persistence");
+            require(registry.snapshot().size()==3 && new TargetRegistry(cfg.targets(),10,registryFile,java.util.Set.of()).snapshot().size()==3, "target registry persistence");
+            monitor.cycle();
+            require(hist.latest().get("new-http").status()==Result.Status.UP, "new target probed without restart");
+            require(mutate(client, uri, "POST", form, true, null).statusCode()==400, "duplicate ID rejected");
+            require(mutate(client, uri, "POST", "id=bad&host=localhost&port=0&protocol=TCP", true, null).statusCode()==400, "invalid endpoint rejected");
+            require(mutate(client, uri, "PUT", form.replace("new-http","new-http-v2")+"&oldId=new-http", true, null).statusCode()==200, "replace target API");
+            require(registry.snapshot().stream().noneMatch(t->t.id().equals("new-http")) && hist.latest().containsKey("new-http"), "old measurements retained on edit");
+            require(mutate(client, uri, "DELETE", "id=new-http-v2", true, null).statusCode()==200, "remove target API");
+            var reload = new TargetRegistry(cfg.targets(),10,registryFile,java.util.Set.of());
+            require(reload.snapshot().size()==2 && mutate(client,uri,"POST",form,true,null).statusCode()==400, "deletion persists and retired ID cannot be reused");
+            require(mutate(client,uri,"DELETE","id=missing",true,null).statusCode()==404, "unknown target rejected");
         }
         try(var paths=Files.walk(tmp)){for(var p:paths.sorted(java.util.Comparator.reverseOrder()).toList())Files.delete(p);}
         System.out.println(count+" tests passed");

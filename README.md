@@ -100,3 +100,9 @@ La boucle locale du serveur impose un accès via le réseau hôte sous Linux. Le
 ## Notes de développement
 
 Le dossier initial est un prototype élaboré avec assistance IA. Avant de le présenter comme projet personnel, exécuter les tests, réaliser la démonstration, comprendre les classes et apporter des améliorations personnelles documentées. Les résultats de CI, contributions et captures doivent refléter le travail réellement effectué.
+
+### Gestion dynamique des cibles
+
+Le tableau de bord permet d'ajouter, de remplacer et de supprimer une cible sans redémarrage. Les modifications sont enregistrées atomiquement dans `data/targets.properties` (ou à côté du CSV choisi au lancement). Ce fichier devient prioritaire pour la liste des cibles ; les autres paramètres restent dans `netpulse.properties`. Une modification nécessite un nouvel identifiant, et les identifiants retirés ne sont pas réutilisables afin de ne pas mélanger des séries historiques. Une sonde déjà lancée peut encore produire une dernière mesure pour une cible supprimée. La prochaine série de sondes utilise la nouvelle liste. L'historique CSV n'est pas effacé.
+
+API locale : `POST /api/targets` (ajout), `PUT /api/targets` (remplacement avec `oldId`), `DELETE /api/targets` (suppression par `id`). Corps `application/x-www-form-urlencoded`, en-tête `X-NetPulse-Action: 1`. Ne pas exposer ce tableau de bord sur Internet : il ne possède pas de système d'authentification. N'ajouter que des services que l'on est autorisé à superviser.

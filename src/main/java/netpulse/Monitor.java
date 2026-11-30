@@ -8,20 +8,24 @@ public final class Monitor implements AutoCloseable {
     private static final Logger LOG = Logger.getLogger(Monitor.class.getName());
     private final Config config;
     private final History history;
+    private final TargetRegistry registry;
     private final ExecutorService workers;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final TcpProbe probe = new TcpProbe();
     private final HttpProbe httpProbe;
     private volatile String error = "";
-    public Monitor(Config config, History history) {
-        this.config = config; this.history = history;
+    public Monitor(Config config, History history) throws java.io.IOException {
+        this(config, history, new TargetRegistry(config.targets(), config.historyLimit(), null, history.latest().keySet()));
+    }
+    public Monitor(Config config, History history, TargetRegistry registry) {
+        this.config = config; this.history = history; this.registry = registry;
         httpProbe = new HttpProbe(config.timeoutMs());
         workers = Executors.newFixedThreadPool(config.workers());
     }
     public void start() { timer.scheduleWithFixedDelay(this::cycle, 0, config.intervalSeconds(), TimeUnit.SECONDS); }
     void cycle() {
         try {
-            var tasks = config.targets().stream().<Callable<Result>>map(t -> () -> t.protocol() == Target.Protocol.TCP
+            var tasks = registry.snapshot().stream().<Callable<Result>>map(t -> () -> t.protocol() == Target.Protocol.TCP
                     ? probe.check(t, config.timeoutMs()) : httpProbe.check(t, config.timeoutMs())).toList();
             error = "";
             for (var future : workers.invokeAll(tasks)) {
@@ -33,6 +37,7 @@ public final class Monitor implements AutoCloseable {
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         catch (Exception e) { error = "Monitoring cycle failed; inspect server logs."; LOG.log(Level.WARNING, error, e); }
     }
+    public TargetRegistry registry() { return registry; }
     public String error() { return error; }
     @Override public void close() { timer.shutdownNow(); workers.shutdownNow(); }
 }
