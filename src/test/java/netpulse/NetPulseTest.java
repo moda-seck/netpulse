@@ -31,6 +31,20 @@ public class NetPulseTest {
         for (int i=0;i<3;i++) h.add(new Result("local",Instant.now(),Result.Status.UP,i));
         require(h.recent().size()==2 && h.latest().get("local").latencyMs()==2,"bounded history");
         require(new History(file,2).recent().size()==2,"CSV persistence and reload");
+        var failureFile = tmp.resolve("failures.csv");
+        var failures = new History(failureFile, 2);
+        require(failures.consecutiveFailures("unknown") == 0, "unknown target failure count");
+        failures.add(new Result("a", Instant.now(), Result.Status.REFUSED, 1));
+        failures.add(new Result("b", Instant.now(), Result.Status.REFUSED, 1));
+        failures.add(new Result("a", Instant.now(), Result.Status.TIMEOUT, 500));
+        require(failures.consecutiveFailures("a") == 2 && failures.consecutiveFailures("b") == 1,
+                "independent consecutive failures");
+        failures = new History(failureFile, 2);
+        require(failures.consecutiveFailures("a") == 2 && failures.consecutiveFailures("b") == 1,
+                "failure count restored beyond memory limit");
+        failures.add(new Result("a", Instant.now(), Result.Status.UP, 1));
+        require(failures.consecutiveFailures("a") == 0 && failures.consecutiveFailures("b") == 1,
+                "failure count reset on recovery");
         require(Json.quote("a\"\n").equals("\"a\\\"\\u000a\""),"JSON escaping");
         int httpPort;try(var socket=new ServerSocket(0)){httpPort=socket.getLocalPort();}
         var cfg = new Config(httpPort,1,500,2,10,List.of(new Target("dashboard","127.0.0.1",httpPort)));
@@ -40,6 +54,13 @@ public class NetPulseTest {
             var client=HttpClient.newHttpClient(); var uri="http://127.0.0.1:"+httpPort;
             var resp=client.send(HttpRequest.newBuilder(URI.create(uri+"/api/status")).build(),HttpResponse.BodyHandlers.ofString());
             require(resp.statusCode()==200 && resp.body().contains("\"status\":\"UP\""),"HTTP status integration");
+            hist.add(new Result("dashboard", Instant.now(), Result.Status.REFUSED, 1));
+            hist.add(new Result("dashboard", Instant.now(), Result.Status.TIMEOUT, 500));
+            var failedStatus = client.send(HttpRequest.newBuilder(URI.create(uri + "/api/status")).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            require(failedStatus.statusCode() == 200
+                    && failedStatus.body().contains("\"consecutiveFailures\":2")
+                    && failedStatus.body().contains("\"status\":\"TIMEOUT\""), "HTTP failure count integration");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/history")).build(),HttpResponse.BodyHandlers.ofString()).body().contains("dashboard"),"HTTP history integration");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/")).build(),HttpResponse.BodyHandlers.ofString()).body().contains("NetPulse"),"dashboard resource");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/missing")).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==404,"unknown route");

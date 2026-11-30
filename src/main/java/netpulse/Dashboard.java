@@ -15,8 +15,19 @@ public final class Dashboard implements AutoCloseable {
         server.setExecutor(executor);
         server.createContext("/api/status", exchange -> {
             if (!valid(exchange, "/api/status")) return;
-            var latest = history.latest();
-            var targets = config.targets().stream().map(t -> "{\"id\":" + Json.quote(t.id()) + ",\"host\":" + Json.quote(t.host()) + ",\"port\":" + t.port() + ",\"latest\":" + (latest.containsKey(t.id()) ? Json.result(latest.get(t.id())) : "null") + "}").collect(Collectors.joining(","));
+            String targets;
+            // Read the latest result and its failure count atomically.
+            synchronized (history) {
+                var latest = history.latest();
+                targets = config.targets().stream().map(t ->
+                        "{\"id\":" + Json.quote(t.id())
+                        + ",\"host\":" + Json.quote(t.host())
+                        + ",\"port\":" + t.port()
+                        + ",\"consecutiveFailures\":" + history.consecutiveFailures(t.id())
+                        + ",\"latest\":" + (latest.containsKey(t.id())
+                                ? Json.result(latest.get(t.id())) : "null")
+                        + "}").collect(Collectors.joining(","));
+            }
             send(exchange, 200, "application/json", "{\"intervalSeconds\":" + config.intervalSeconds() + ",\"error\":" + Json.quote(monitor.error()) + ",\"targets\":[" + targets + "]}");
         });
         server.createContext("/api/history", exchange -> {
