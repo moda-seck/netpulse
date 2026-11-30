@@ -1,0 +1,35 @@
+package netpulse;
+
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.logging.*;
+
+public final class Monitor implements AutoCloseable {
+    private static final Logger LOG = Logger.getLogger(Monitor.class.getName());
+    private final Config config;
+    private final History history;
+    private final ExecutorService workers;
+    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+    private final TcpProbe probe = new TcpProbe();
+    private volatile String error = "";
+    public Monitor(Config config, History history) {
+        this.config = config; this.history = history;
+        workers = Executors.newFixedThreadPool(config.workers());
+    }
+    public void start() { timer.scheduleWithFixedDelay(this::cycle, 0, config.intervalSeconds(), TimeUnit.SECONDS); }
+    void cycle() {
+        try {
+            var tasks = config.targets().stream().<Callable<Result>>map(t -> () -> probe.check(t, config.timeoutMs())).toList();
+            error = "";
+            for (var future : workers.invokeAll(tasks)) {
+                var r = future.get();
+                var old = history.latest().get(r.id());
+                history.add(r);
+                if (old == null || old.status() != r.status()) LOG.info(r.id() + " -> " + r.status());
+            }
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (Exception e) { error = "Monitoring cycle failed; inspect server logs."; LOG.log(Level.WARNING, error, e); }
+    }
+    public String error() { return error; }
+    @Override public void close() { timer.shutdownNow(); workers.shutdownNow(); }
+}

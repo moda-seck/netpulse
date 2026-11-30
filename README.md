@@ -1,0 +1,101 @@
+# NetPulse — TCP service monitoring
+
+NetPulse est un outil de supervision réseau local écrit en Java 21. Il vérifie la disponibilité de services TCP configurés, conserve les résultats et les présente dans un tableau de bord web.
+
+## Objectif
+
+Relier programmation Java, réseaux TCP/IP, administration système et observabilité. Le projet est conçu comme un laboratoire pédagogique reproductible, sans framework externe et sans service cloud payant.
+
+## Démarrage (macOS / Linux)
+
+Prérequis : JDK 21 ou supérieur, Bash. Python 3 est nécessaire uniquement pour le service de démonstration.
+
+```bash
+java -version
+javac -version
+bash scripts/test.sh
+bash scripts/run.sh
+```
+
+Ouvrir <http://127.0.0.1:8080> dans le navigateur. Arrêter avec Ctrl+C. Si le port 8080 est occupé, modifier `server.port` et `target.dashboard` dans `netpulse.properties` avant de relancer.
+
+## Démonstration : panne et rétablissement
+
+1. Démarrer NetPulse dans un premier terminal. La cible `dashboard` doit passer à `UP` ; `demo-service` doit être en erreur si le port 9090 est libre.
+2. Dans un deuxième terminal, lancer `bash scripts/demo-service.sh`. Après quelques secondes, `demo-service` doit passer à `UP`.
+3. Arrêter le service avec Ctrl+C. Le tableau doit montrer une panne (`REFUSED` sur la boucle locale).
+4. Redémarrer le service et observer le retour à `UP`, l'historique et la proportion des sondes réussies.
+5. Arrêter puis relancer NetPulse : l'historique local est relu depuis `data/history.csv`.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  A[Configuration Properties] --> B[Monitor / ordonnanceur]
+  B --> C[Pool de threads]
+  C --> D[TcpProbe / Socket]
+  D --> E[History / CSV]
+  E --> F[Dashboard / HTTP JSON]
+  F --> G[Interface web]
+```
+
+| Classe | Responsabilité |
+|---|---|
+| `Main` | Initialisation de l'application |
+| `Config`, `Target` | Lecture et validation de la configuration |
+| `TcpProbe`, `Result` | Sonde TCP et mesure du résultat |
+| `Monitor` | Ordonnancement et parallélisme |
+| `History` | Historique, persistance CSV et synchronisation |
+| `Dashboard`, `Json` | API HTTP en lecture seule et encodage JSON |
+
+## Configuration
+
+```properties
+server.port=8080
+check.interval.seconds=5
+check.timeout.ms=1500
+check.workers=4
+history.limit=2000
+target.dashboard=127.0.0.1,8080
+target.demo-service=127.0.0.1,9090
+```
+
+Une entrée `target.<identifiant>=hôte,port` correspond à un service. Configurer uniquement des services possédés ou explicitement autorisés. Ce logiciel n'effectue pas de découverte de réseau ni de scan de plages d'adresses. Modifier la configuration puis redémarrer le programme ; utiliser un nouveau fichier historique si une cible change d'adresse tout en gardant son identifiant.
+
+## API
+
+```bash
+curl http://127.0.0.1:8080/api/status
+curl http://127.0.0.1:8080/api/history
+```
+
+- `/api/status` : configuration des cibles et dernier résultat connu.
+- `/api/history` : historique récent, ordonné selon l'enregistrement des résultats.
+- `/` : interface web locale.
+
+Les méthodes autres que GET sont refusées. Le serveur écoute exclusivement sur 127.0.0.1. L'API n'est pas conçue pour être exposée à Internet.
+
+## Tests et intégration continue
+
+`bash scripts/test.sh` compile et lance 12 vérifications sans bibliothèque de test supplémentaire : port TCP ouvert/fermé, configuration, validation, mémoire bornée, relecture du CSV, échappement JSON, API et erreurs HTTP. Le workflow `.github/workflows/ci.yml` automatise cette commande lors des pushes et pull requests. Le fichier CI est fourni mais son exécution sur GitHub reste à vérifier après publication.
+
+## Conteneur (optionnel, laboratoire Linux)
+
+```bash
+docker build -t netpulse .
+docker run --rm --network host netpulse
+```
+
+La boucle locale du serveur impose un accès via le réseau hôte sous Linux. Le réseau hôte n'est pas équivalent sur toutes les versions de Docker Desktop ; sur macOS, préférer le lancement natif. L'image est prévue avec un utilisateur non-root. Le Dockerfile n'a pas été testé dans l'environnement de développement initial.
+
+## Limites et perspectives
+
+- Un port ouvert ne prouve pas que l'application derrière ce port est saine. Les checks HTTP, TLS ou applicatifs sont des extensions possibles.
+- Le temps mesuré est celui d'une tentative de connexion (résolution de nom comprise), pas une latence ICMP. Le timeout socket ne borne pas nécessairement le temps de résolution DNS.
+- Les vérifications sont périodiques avec délai fixe après la fin d'un cycle, pas une mesure continue de SLA.
+- L'historique en mémoire est borné ; le CSV sur disque grandit. Une rotation ou une base SQLite est à prévoir en usage durable.
+- Pas d'authentification, d'alertes distantes ni de déploiement distribué. Le serveur est destiné à une démonstration locale.
+
+## Notes de développement
+
+Le dossier initial est un prototype élaboré avec assistance IA. Avant de le présenter comme projet personnel, exécuter les tests, réaliser la démonstration, comprendre les classes et apporter des améliorations personnelles documentées. Les résultats de CI, contributions et captures doivent refléter le travail réellement effectué.

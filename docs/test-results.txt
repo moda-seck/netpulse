@@ -1,0 +1,14 @@
+Built build/netpulse.jar
+PASS TCP open port
+PASS TCP closed port
+PASS configuration parsing
+PASS target validation
+PASS bounded history
+PASS CSV persistence and reload
+PASS JSON escaping
+PASS HTTP status integration
+PASS HTTP history integration
+PASS dashboard resource
+PASS unknown route
+PASS read-only API
+12 tests passed
