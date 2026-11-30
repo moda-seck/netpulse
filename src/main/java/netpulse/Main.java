@@ -11,7 +11,7 @@ public final class Main {
         History history = new History(historyPath, config.historyLimit());
         var registry = new TargetRegistry(config.targets(), config.historyLimit(),
                 historyPath.resolveSibling("targets.properties"), history.latest().keySet());
-        try (Monitor monitor = new Monitor(config, history, registry); Dashboard web = new Dashboard(config, history, monitor)) {
+        try (Monitor monitor = new Monitor(config, history, registry, IncidentTracker.replay(historyPath)); Dashboard web = new Dashboard(config, history, monitor)) {
             var stop = new CountDownLatch(1);
             Runtime.getRuntime().addShutdownHook(new Thread(stop::countDown));
             web.start(); monitor.start();

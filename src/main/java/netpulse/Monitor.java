@@ -9,6 +9,7 @@ public final class Monitor implements AutoCloseable {
     private final Config config;
     private final History history;
     private final TargetRegistry registry;
+    private final IncidentTracker incidents;
     private final ExecutorService workers;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final TcpProbe probe = new TcpProbe();
@@ -18,10 +19,19 @@ public final class Monitor implements AutoCloseable {
         this(config, history, new TargetRegistry(config.targets(), config.historyLimit(), null, history.latest().keySet()));
     }
     public Monitor(Config config, History history, TargetRegistry registry) {
-        this.config = config; this.history = history; this.registry = registry;
+        this(config, history, registry, seedIncidents(history));
+    }
+    public Monitor(Config config, History history, TargetRegistry registry, IncidentTracker incidents) {
+        this.config = config; this.history = history; this.registry = registry; this.incidents = incidents;
         httpProbe = new HttpProbe(config.timeoutMs());
         workers = Executors.newFixedThreadPool(config.workers());
     }
+    private static IncidentTracker seedIncidents(History history) {
+        var tracker = new IncidentTracker();
+        history.recent().forEach(tracker::accept);
+        return tracker;
+    }
+    public IncidentTracker incidents() { return incidents; }
     public void start() { timer.scheduleWithFixedDelay(this::cycle, 0, config.intervalSeconds(), TimeUnit.SECONDS); }
     void cycle() {
         try {
@@ -32,6 +42,7 @@ public final class Monitor implements AutoCloseable {
                 var r = future.get();
                 var old = history.latest().get(r.id());
                 history.add(r);
+                incidents.accept(r);
                 if (old == null || old.status() != r.status()) LOG.info(r.id() + " -> " + r.status());
             }
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }

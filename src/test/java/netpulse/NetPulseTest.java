@@ -104,6 +104,31 @@ public class NetPulseTest {
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/missing")).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==404,"unknown route");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/status")).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==405,"read-only API");
         }
+        var tracker = new IncidentTracker();
+        var instant = Instant.parse("2026-01-01T00:00:00Z");
+        var failure = new Result("a", instant, Result.Status.REFUSED, 1);
+        tracker.accept(failure); tracker.accept(failure);
+        require(tracker.snapshot().isEmpty(), "incident threshold filters short failures");
+        tracker.accept(new Result("b", instant, Result.Status.TIMEOUT, 1));
+        tracker.accept(new Result("a", instant.plusSeconds(10), Result.Status.TIMEOUT, 1));
+        require(tracker.snapshot().size()==1 && tracker.snapshot().getFirst().openedAt().equals(instant.plusSeconds(10)), "incident opens on third failure per target");
+        tracker.accept(failure);
+        require(tracker.snapshot().size()==1, "no duplicate open incident");
+        tracker.accept(new Result("a", instant.plusSeconds(20), Result.Status.UP, 1));
+        require(tracker.snapshot().getFirst().closedAt().equals(instant.plusSeconds(20)), "incident closes on recovery");
+        tracker.accept(failure); tracker.accept(failure);
+        require(tracker.snapshot().size()==1, "recovery resets incident threshold");
+        var incidentFile = tmp.resolve("incidents-history.csv");
+        Files.writeString(incidentFile, failure.csv()+"\n"+failure.csv()+"\n"+failure.csv()+"\n");
+        var replay = IncidentTracker.replay(incidentFile);
+        require(replay.snapshot().size()==1 && replay.snapshot().getFirst().closedAt()==null, "incident reconstructed from CSV");
+        var incidentRegistry = new TargetRegistry(cfg.targets(), cfg.historyLimit(), null, java.util.Set.of());
+        try (var monitor = new Monitor(cfg, hist, incidentRegistry, replay); var web = new Dashboard(cfg, hist, monitor)) {
+            web.start();
+            var client = HttpClient.newHttpClient();
+            var response = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+httpPort+"/api/incidents")).build(), HttpResponse.BodyHandlers.ofString());
+            require(response.statusCode()==200 && response.body().contains("\"id\":\"a\"") && response.body().contains("\"active\":false"), "incident API marks retired targets");
+        }
         var registryFile = tmp.resolve("targets.properties");
         var registry = new TargetRegistry(cfg.targets(), cfg.historyLimit(), registryFile, java.util.Set.of());
         try (var monitor = new Monitor(cfg, hist, registry); var web = new Dashboard(cfg, hist, monitor)) {

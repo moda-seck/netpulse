@@ -34,6 +34,17 @@ public final class Dashboard implements AutoCloseable {
             send(exchange, 200, "application/json", "{\"intervalSeconds\":" + config.intervalSeconds() + ",\"error\":" + Json.quote(monitor.error()) + ",\"targets\":[" + targets + "]}");
         });
         server.createContext("/api/targets", exchange -> mutate(exchange, config.port(), monitor.registry()));
+        server.createContext("/api/incidents", exchange -> {
+            if (!valid(exchange, "/api/incidents")) return;
+            var active = monitor.registry().snapshot().stream().map(Target::id).collect(Collectors.toSet());
+            String items = monitor.incidents().snapshot().stream().map(i ->
+                    "{\"id\":" + Json.quote(i.id())
+                    + ",\"openedAt\":" + Json.quote(i.openedAt().toString())
+                    + ",\"closedAt\":" + (i.closedAt() == null ? "null" : Json.quote(i.closedAt().toString()))
+                    + ",\"cause\":" + Json.quote(i.cause().name())
+                    + ",\"active\":" + active.contains(i.id()) + "}").collect(Collectors.joining(",", "[", "]"));
+            send(exchange, 200, "application/json", items);
+        });
         server.createContext("/api/history", exchange -> {
             if (!valid(exchange, "/api/history")) return;
             send(exchange, 200, "application/json", history.recent().stream().map(Json::result).collect(Collectors.joining(",", "[", "]")));
