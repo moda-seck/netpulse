@@ -1,46 +1,45 @@
-# Atelier personnel — préparer une démonstration et un entretien
+# Guide de validation et de développement
 
-## Étape 1 : exécuter et comprendre
+## Prérequis
 
-- Installer un JDK 21 et vérifier `java -version`, `javac -version`.
-- Lancer les tests et lire chaque méthode de `NetPulseTest`.
-- Démarrer NetPulse et le service de démonstration ; constater UP → REFUSED → UP.
-- Expliquer pourquoi un Socket TCP ne remplace pas un ping ICMP ni une requête HTTP.
-
-## Étape 2 : personnaliser réellement le projet
-
-1. Ajouter un service local autorisé dans `netpulse.properties` et tester un port disponible puis indisponible.
-2. Ajouter un compteur de pannes consécutives dans le modèle Java. Le rendre visible dans `/api/status` et dans le tableau.
-3. Écrire au moins un test vérifiant le compteur et sa remise à zéro après retour à UP.
-4. Améliorer le README avec des captures prises pendant les tests et expliquer les difficultés rencontrées.
-5. Après cela, réaliser une sonde HTTP ou HTTPS avec `java.net.http.HttpClient` pour distinguer une connexion TCP réussie d'un HTTP 500.
-
-## Étape 3 : GitHub
-
-Créer un dépôt public vide `netpulse-java`. Vérifier que le dossier ne contient aucune donnée confidentielle (fichier de configuration réel, historique, tokens). Dans le projet :
+JDK 21, Maven et Bash. Python 3 est facultatif pour la démonstration locale.
 
 ```bash
-git init -b main
-git add .
-git commit -m "Initial NetPulse TCP monitoring prototype"
-git remote add origin https://github.com/VOTRE_COMPTE/netpulse-java.git
-git push -u origin main
+bash scripts/test.sh
+bash scripts/run.sh
 ```
 
-Utiliser de nouveaux commits pour chaque amélioration personnelle effectivement réalisée. Ne pas fabriquer un historique de développement ou antidater des commits. Vérifier l'onglet Actions et le résultat de la CI avant de communiquer le lien.
+Le tableau de bord est disponible sur http://127.0.0.1:8080.
 
-## Questions d'entretien
+## Scénario de validation
 
-- Pourquoi Java 21 ? Quel est le rôle d'un record ?
-- Comment fonctionne le three-way handshake TCP ?
-- Comment les exceptions Socket distinguent-elles port fermé et expiration du délai ?
-- Pourquoi un pool de threads borné plutôt qu'un thread par cible ?
-- Pourquoi synchroniser les opérations de History ?
-- Pourquoi écouter sur 127.0.0.1 ? Que faudrait-il avant une exposition distante ?
-- Que signifie vraiment le pourcentage de sondes réussies ?
-- Comment améliorer le stockage, les alertes et les checks HTTP ?
-- Quels changements as-tu personnellement développés ? Comment les as-tu testés ?
+Dans un second terminal, lancer `bash scripts/demo-service.sh`. Le service de démonstration écoute sur le port 9090. Arrêter ce serveur, observer trois échecs consécutifs puis vérifier l'ouverture d'un incident. Relancer le serveur et vérifier la clôture de l'incident ainsi que la remise à zéro du compteur.
 
-## Présentation en 90 secondes
+## Architecture et stockage
 
-NetPulse surveille des endpoints TCP définis par configuration. Un ordonnanceur lance des sondes Java sur un pool de threads. Chaque sonde tente une connexion TCP, classe le résultat et mesure sa durée. Un historique CSV garde les résultats entre deux exécutions. Une API HTTP locale fournit l'état et l'historique à un tableau de bord. Le projet illustre les sockets, les exceptions, la concurrence et l'observabilité. Le scénario de démonstration arrête et redémarre un service local pour prouver la détection des changements. Expliquer ensuite précisément ses propres contributions et les limites du prototype.
+- `Monitor` orchestre les sondes concurrentes.
+- `TcpProbe` vérifie les connexions TCP ; `HttpProbe` vérifie les réponses HTTP(S).
+- `TargetRegistry` gère les cibles et leur configuration persistante.
+- `History` et `SqliteHistoryStore` conservent les mesures ; `IncidentTracker` suit les incidents.
+- `Dashboard` expose l'API locale et l'interface web.
+
+Les nouvelles mesures sont enregistrées dans SQLite. Le CSV historique est conservé après migration. Les statistiques affichées portent sur la fenêtre en mémoire ; les exports couvrent jusqu'aux 10 000 dernières mesures persistées.
+
+```bash
+sqlite3 data/history.sqlite 'PRAGMA integrity_check;'
+curl http://127.0.0.1:8080/api/status
+curl http://127.0.0.1:8080/api/incidents
+```
+
+## Contributions et tests
+
+Le projet est un support d'apprentissage Java développé avec assistance IA. Les validations locales et les manipulations de démonstration sont documentées dans le README. Pour chaque évolution, ajouter des tests ciblés, exécuter la suite complète et vérifier le pipeline CI. Ne pas versionner les données locales, sauvegardes ou identifiants.
+
+## Pistes d'amélioration
+
+- Validation HTTPS de bout en bout.
+- Politique de rétention des mesures SQLite.
+- Notifications d'incidents.
+- Authentification avant toute exposition distante.
+
+Voir le [README](../README.md) pour les limites et la configuration détaillée.
