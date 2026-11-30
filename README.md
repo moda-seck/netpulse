@@ -8,6 +8,10 @@ NetPulse est un laboratoire local d'observabilité : il surveille des services T
 
 ![Vue d'ensemble de NetPulse sur macOS](docs/screenshots/overview.jpg)
 
+[![Java CI](https://github.com/moda-seck/netpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/moda-seck/netpulse/actions)
+![Docker](https://img.shields.io/badge/Docker-validated-blue)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
 ## Fonctionnalités
 
 - Sondes TCP et HTTP(S) concurrentes, avec mesure de durée et gestion des erreurs.
@@ -119,7 +123,7 @@ sqlite3 data/history.sqlite 'PRAGMA integrity_check;'
 sqlite3 -header -column data/history.sqlite 'SELECT target_id, status, http_status, latency_ms FROM probes ORDER BY seq DESC LIMIT 10;'
 ```
 
-**Validation locale (macOS, Java 21, 30 novembre 2026) : 50 tests Java/API et 9 tests SQLite réussis.** Les tests couvrent notamment les connexions TCP, réponses HTTP 200/503, timeouts, mutations, incidents, migration et exports. Le workflow GitHub Actions est fourni ; son exécution distante reste à valider.
+**Validation locale (macOS, Java 21, 30 novembre 2026) : 50 tests Java/API et 9 tests SQLite réussis.** Les tests couvrent notamment les connexions TCP, réponses HTTP 200/503, timeouts, mutations, incidents, migration et exports. Le pipeline GitHub Actions a exécuté avec succès les 59 tests sur Ubuntu avec Java 21.
 
 ## Docker (optionnel)
 
@@ -128,7 +132,7 @@ docker build -t netpulse .
 docker run --rm --network host netpulse
 ```
 
-Le serveur écoute sur la boucle locale : ces commandes sont destinées au réseau hôte Linux. Sous macOS, préférer le démarrage natif sauf si le réseau hôte de Docker Desktop est disponible et activé. Le Dockerfile utilise un utilisateur non-root ; l'exécution du conteneur reste à valider.
+Le serveur écoute sur la boucle locale : ces commandes sont destinées au réseau hôte Linux. Sous macOS, préférer le démarrage natif sauf si le réseau hôte de Docker Desktop est disponible et activé. Validation Docker réussie sur macOS : construction multi-stage, exécution non-root (UID 10001), réponse HTTP 200 et création de la base SQLite.
 
 ## Limites et prochaines étapes
 
