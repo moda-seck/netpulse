@@ -16,6 +16,7 @@ public final class History {
 
     private final Path file;
     private final int limit;
+    private final SqliteHistoryStore sqlite;
 
     private final ArrayDeque<Result> rows = new ArrayDeque<>();
 
@@ -28,6 +29,7 @@ public final class History {
 
         this.file = file;
         this.limit = limit;
+        this.sqlite = null;
 
         if (file.getParent() != null) {
             Files.createDirectories(file.getParent());
@@ -49,6 +51,21 @@ public final class History {
                 });
             }
         }
+    }
+
+    /** SQLite is the production backend; CSV constructor remains for legacy fixtures. */
+    public History(Path database, Path legacyCsv, int limit) throws IOException {
+        this.file = legacyCsv;
+        this.limit = limit;
+        this.sqlite = new SqliteHistoryStore(database, legacyCsv);
+        sqlite.replay(this::remember);
+    }
+
+    public synchronized IncidentTracker replayIncidents() throws IOException {
+        if (sqlite == null) return IncidentTracker.replay(file);
+        var tracker = new IncidentTracker();
+        sqlite.replay(tracker::accept);
+        return tracker;
     }
 
     private void remember(Result r) {
@@ -74,12 +91,16 @@ public final class History {
 
     public synchronized void add(Result r) throws IOException {
 
+        if (sqlite != null) {
+            sqlite.append(r);
+        } else {
         Files.writeString(
                 file,
                 r.csv() + "\n",
                 StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND
         );
+        }
 
         remember(r);
     }

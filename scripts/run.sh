@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ ! -f build/netpulse.jar ]]; then bash scripts/build.sh; fi
-exec java --add-modules jdk.httpserver -jar build/netpulse.jar "$@"
+bash scripts/dependencies.sh
+bash scripts/build.sh
+exec java --add-modules jdk.httpserver -cp "build/netpulse.jar:build/lib/*" netpulse.Main "$@"

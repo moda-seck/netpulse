@@ -8,10 +8,14 @@ public final class Main {
         Path configPath = Path.of(args.length > 0 ? args[0] : "netpulse.properties");
         Path historyPath = Path.of(args.length > 1 ? args[1] : "data/history.csv");
         Config config = Config.load(configPath);
-        History history = new History(historyPath, config.historyLimit());
+        String filename = historyPath.getFileName().toString();
+        Path database = historyPath.resolveSibling(filename.endsWith(".csv")
+                ? filename.substring(0, filename.length() - 4) + ".sqlite" : filename + ".sqlite");
+        History history = new History(database, historyPath, config.historyLimit());
+        System.out.println("SQLite history: " + database.toAbsolutePath());
         var registry = new TargetRegistry(config.targets(), config.historyLimit(),
                 historyPath.resolveSibling("targets.properties"), history.latest().keySet());
-        try (Monitor monitor = new Monitor(config, history, registry, IncidentTracker.replay(historyPath)); Dashboard web = new Dashboard(config, history, monitor)) {
+        try (Monitor monitor = new Monitor(config, history, registry, history.replayIncidents()); Dashboard web = new Dashboard(config, history, monitor)) {
             var stop = new CountDownLatch(1);
             Runtime.getRuntime().addShutdownHook(new Thread(stop::countDown));
             web.start(); monitor.start();

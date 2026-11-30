@@ -8,7 +8,7 @@ Relier programmation Java, réseaux TCP/IP, administration système et observabi
 
 ## Démarrage (macOS / Linux)
 
-Prérequis : JDK 21 ou supérieur, Bash. Python 3 est nécessaire uniquement pour le service de démonstration.
+Prérequis : JDK 21 ou supérieur, Bash et Maven (macOS : `brew install maven`). Python 3 est nécessaire uniquement pour le service de démonstration.
 
 ```bash
 java -version
@@ -25,7 +25,7 @@ Ouvrir <http://127.0.0.1:8080> dans le navigateur. Arrêter avec Ctrl+C. Si le p
 2. Dans un deuxième terminal, lancer `bash scripts/demo-service.sh`. Après quelques secondes, `demo-service` doit passer à `UP`.
 3. Arrêter le service avec Ctrl+C. Le tableau doit montrer une panne (`REFUSED` sur la boucle locale).
 4. Redémarrer le service et observer le retour à `UP`, l'historique et la proportion des sondes réussies.
-5. Arrêter puis relancer NetPulse : l'historique local est relu depuis `data/history.csv`.
+5. Arrêter puis relancer NetPulse : l'historique local est relu depuis `data/history.sqlite`.
 
 ## Architecture
 
@@ -34,7 +34,7 @@ flowchart TD
   A[Configuration Properties] --> B[Monitor / ordonnanceur]
   B --> C[Pool de threads]
   C --> D[TcpProbe / Socket ou HttpProbe / HttpClient]
-  D --> E[History / CSV]
+  D --> E[History / SQLite]
   E --> F[Dashboard / HTTP JSON]
   F --> G[Interface web]
 ```
@@ -45,8 +45,8 @@ flowchart TD
 | `Config`, `Target` | Lecture et validation de la configuration |
 | `TcpProbe`, `HttpProbe`, `Result` | Sondes TCP et HTTP(S), mesure et résultat |
 | `Monitor` | Ordonnancement et parallélisme |
-| `History` | Historique, persistance CSV et synchronisation |
-| `Dashboard`, `Json` | API HTTP en lecture seule et encodage JSON |
+| `History` | Historique, persistance SQLite et synchronisation |
+| `Dashboard`, `Json` | API HTTP locale et encodage JSON |
 
 ## Configuration
 
@@ -94,7 +94,7 @@ La boucle locale du serveur impose un accès via le réseau hôte sous Linux. Le
 - Un port ouvert ne prouve pas que l’application est saine. HTTP(S) vérifie le code de réponse, pas le contenu ni la logique métier. La négociation TLS HTTPS utilise la configuration de confiance du JDK ; le test de bout en bout HTTPS reste à réaliser.
 - Le temps mesuré est celui d’une tentative de connexion TCP ou de réception des en-têtes HTTP(S), pas une latence ICMP. Le timeout socket ne borne pas nécessairement le temps de résolution DNS.
 - Les vérifications sont périodiques avec délai fixe après la fin d'un cycle, pas une mesure continue de SLA.
-- L'historique en mémoire est borné ; le CSV sur disque grandit. Une rotation ou une base SQLite est à prévoir en usage durable.
+- L'historique en mémoire est borné ; la base SQLite sur disque grandit. Une politique de rétention reste à prévoir.
 - Pas d'authentification, d'alertes distantes ni de déploiement distribué. Le serveur est destiné à une démonstration locale.
 
 ## Notes de développement
@@ -103,10 +103,21 @@ Le dossier initial est un prototype élaboré avec assistance IA. Avant de le pr
 
 ### Gestion dynamique des cibles
 
-Le tableau de bord permet d'ajouter, de remplacer et de supprimer une cible sans redémarrage. Les modifications sont enregistrées atomiquement dans `data/targets.properties` (ou à côté du CSV choisi au lancement). Ce fichier devient prioritaire pour la liste des cibles ; les autres paramètres restent dans `netpulse.properties`. Une modification nécessite un nouvel identifiant, et les identifiants retirés ne sont pas réutilisables afin de ne pas mélanger des séries historiques. Une sonde déjà lancée peut encore produire une dernière mesure pour une cible supprimée. La prochaine série de sondes utilise la nouvelle liste. L'historique CSV n'est pas effacé.
+Le tableau de bord permet d'ajouter, de remplacer et de supprimer une cible sans redémarrage. Les modifications sont enregistrées atomiquement dans `data/targets.properties` (ou à côté du CSV choisi au lancement). Ce fichier devient prioritaire pour la liste des cibles ; les autres paramètres restent dans `netpulse.properties`. Une modification nécessite un nouvel identifiant, et les identifiants retirés ne sont pas réutilisables afin de ne pas mélanger des séries historiques. Une sonde déjà lancée peut encore produire une dernière mesure pour une cible supprimée. La prochaine série de sondes utilise la nouvelle liste. L'historique n'est pas effacé.
 
 API locale : `POST /api/targets` (ajout), `PUT /api/targets` (remplacement avec `oldId`), `DELETE /api/targets` (suppression par `id`). Corps `application/x-www-form-urlencoded`, en-tête `X-NetPulse-Action: 1`. Ne pas exposer ce tableau de bord sur Internet : il ne possède pas de système d'authentification. N'ajouter que des services que l'on est autorisé à superviser.
 
 ### Incidents locaux
 
-Une cible ouvre un incident à la troisième sonde consécutive en échec. La première sonde `UP` clôture cet incident. Un changement de type d'erreur ne crée pas de doublon. Le tableau de bord et `GET /api/incidents` affichent les incidents ouverts et les 100 derniers incidents rétablis. Au lancement normal, les incidents sont reconstruits depuis le CSV complet, indépendamment de la fenêtre d'historique en mémoire. Les cibles retirées ne sont pas considérées comme rétablies et ne sont pas comptées parmi les incidents actifs. Les heures de détection et de rétablissement sont celles des sondes, non les instants exacts de panne. Les alertes restent locales : aucun e-mail ou webhook n'est envoyé.
+Une cible ouvre un incident à la troisième sonde consécutive en échec. La première sonde `UP` clôture cet incident. Un changement de type d'erreur ne crée pas de doublon. Le tableau de bord et `GET /api/incidents` affichent les incidents ouverts et les 100 derniers incidents rétablis. Au lancement normal, les incidents sont reconstruits depuis la base SQLite complète, indépendamment de la fenêtre d'historique en mémoire. Les cibles retirées ne sont pas considérées comme rétablies et ne sont pas comptées parmi les incidents actifs. Les heures de détection et de rétablissement sont celles des sondes, non les instants exacts de panne. Les alertes restent locales : aucun e-mail ou webhook n'est envoyé.
+
+### Stockage SQLite
+
+Le lancement normal crée `data/history.sqlite` avec le pilote Xerial JDBC. La première ouverture importe l'ancien `data/history.csv` dans une transaction unique ; le CSV reste intact, et un marqueur empêche une deuxième importation. Une ligne invalide interrompt la migration sans import partiel. Les nouvelles sondes sont enregistrées uniquement dans SQLite. Le second argument du programme reste le chemin du CSV historique (par défaut `data/history.csv`) ; la base est créée à côté, avec le suffixe `.sqlite`. La configuration dynamique reste dans `data/targets.properties`. Ne pas supprimer la base pour revenir au CSV : les nouvelles mesures n'y sont plus écrites.
+
+```bash
+sqlite3 data/history.sqlite 'SELECT COUNT(*) FROM probes;'
+sqlite3 -header -column data/history.sqlite 'SELECT target_id, status, http_status, latency_ms FROM probes ORDER BY seq DESC LIMIT 10;'
+```
+
+Le script de tests exécute les 45 tests historiques puis 7 vérifications SQLite (migration, persistance, compteurs, incidents et restauration). La première exécution de Maven nécessite une connexion à Maven Central. Le JAR doit être lancé avec les dépendances dans le classpath ; utiliser `scripts/run.sh`. Les données restent locales, non authentifiées ; ne pas exposer l'interface sur Internet.
