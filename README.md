@@ -6,11 +6,13 @@ NetPulse est un laboratoire local d'observabilité : il surveille des services T
 
 ![Java 21](https://img.shields.io/badge/Java-21-orange) ![SQLite](https://img.shields.io/badge/Storage-SQLite-blue) ![Tests locaux](https://img.shields.io/badge/Tests_locaux-59%2F59-brightgreen)
 
-![Vue d'ensemble de NetPulse sur macOS](docs/screenshots/overview.jpg)
-
 [![Java CI](https://github.com/moda-seck/netpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/moda-seck/netpulse/actions)
 ![Docker](https://img.shields.io/badge/Docker-validated-blue)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+
+![Vue d'ensemble de NetPulse sur macOS](docs/screenshots/overview.jpg)
+
+[Version v1.0.0](https://github.com/moda-seck/netpulse/releases/tag/v1.0.0) · [Guide de validation et développement](docs/atelier.md)
 
 ## Fonctionnalités
 
@@ -123,7 +125,7 @@ sqlite3 data/history.sqlite 'PRAGMA integrity_check;'
 sqlite3 -header -column data/history.sqlite 'SELECT target_id, status, http_status, latency_ms FROM probes ORDER BY seq DESC LIMIT 10;'
 ```
 
-**Validation locale (macOS, Java 21, 30 novembre 2026) : 50 tests Java/API et 9 tests SQLite réussis.** Les tests couvrent notamment les connexions TCP, réponses HTTP 200/503, timeouts, mutations, incidents, migration et exports. Le pipeline GitHub Actions a exécuté avec succès les 59 tests sur Ubuntu avec Java 21.
+**Validation locale (macOS, Java 21, 30 novembre 2026) : 50 tests Java/API et 9 tests SQLite réussis.** Les tests couvrent notamment les connexions TCP, réponses HTTP 200/503, timeouts, mutations, incidents, migration et exports. Le pipeline GitHub Actions a exécuté avec succès les 59 tests sur Ubuntu avec Java 21. Voir le [rapport CI](https://github.com/moda-seck/netpulse/actions/runs/46434511974) et les [résultats de tests](docs/test-results.txt).
 
 ## Docker (optionnel)
 
