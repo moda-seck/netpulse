@@ -49,6 +49,8 @@ public final class Dashboard implements AutoCloseable {
             if (!valid(exchange, "/api/history")) return;
             send(exchange, 200, "application/json", history.recent().stream().map(Json::result).collect(Collectors.joining(",", "[", "]")));
         });
+        server.createContext("/api/export.csv", exchange -> export(exchange, history, config.port(), true));
+        server.createContext("/api/export.json", exchange -> export(exchange, history, config.port(), false));
         server.createContext("/", exchange -> {
             if (!valid(exchange, "/")) return;
             try (var in = Dashboard.class.getResourceAsStream("/index.html")) {
@@ -57,6 +59,23 @@ public final class Dashboard implements AutoCloseable {
             }
         });
     }
+    private static void export(HttpExchange e, History history, int port, boolean csv) throws IOException {
+        String extension = csv ? "csv" : "json";
+        if (!valid(e, "/api/export." + extension)) return;
+        String host = e.getRequestHeaders().getFirst("Host");
+        if (!("127.0.0.1:" + port).equals(host) && !("localhost:" + port).equals(host)) {
+            send(e, 403, "text/plain", "Local access only"); return;
+        }
+        List<Result> rows;
+        try { rows = history.exportRecent(10_000); }
+        catch (IOException ex) { send(e, 500, "text/plain", "Cannot export history"); return; }
+        String body = csv ? rows.stream().map(Result::csv).collect(Collectors.joining("\n",
+                "target_id,timestamp,status,latency_ms,http_status\n", rows.isEmpty() ? "" : "\n"))
+                : rows.stream().map(Json::result).collect(Collectors.joining(",", "[", "]"));
+        e.getResponseHeaders().set("Content-Disposition", "attachment; filename=netpulse-probes." + extension);
+        send(e, 200, csv ? "text/csv" : "application/json", body);
+    }
+
     private static void mutate(HttpExchange e, int port, TargetRegistry registry) throws IOException {
         if (!e.getRequestURI().getPath().equals("/api/targets")) { send(e, 404, "text/plain", "Not found"); return; }
         String method = e.getRequestMethod();

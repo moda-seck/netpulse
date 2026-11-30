@@ -77,6 +77,25 @@ final class SqliteHistoryStore {
         } catch (SQLException e) { throw new IOException("Cannot persist probe", e); }
     }
 
+    /** Latest persisted probes, returned in chronological insertion order. */
+    java.util.List<Result> exportRecent(int limit) throws IOException {
+        var rows = new java.util.ArrayList<Result>();
+        try (Connection c = connect(); PreparedStatement p = c.prepareStatement(
+                "SELECT target_id,timestamp,status,latency_ms,http_status FROM probes ORDER BY seq DESC LIMIT ?")) {
+            p.setInt(1, limit);
+            try (ResultSet rs = p.executeQuery()) {
+                while (rs.next()) {
+                    int code = rs.getInt(5);
+                    Integer http = rs.wasNull() ? null : code;
+                    rows.add(new Result(rs.getString(1), Instant.parse(rs.getString(2)),
+                            Result.Status.valueOf(rs.getString(3)), rs.getLong(4), http));
+                }
+            }
+        } catch (SQLException e) { throw new IOException("Cannot export SQLite history", e); }
+        java.util.Collections.reverse(rows);
+        return java.util.List.copyOf(rows);
+    }
+
     void replay(Consumer<Result> consumer) throws IOException {
         try (Connection c = connect(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT target_id,timestamp,status,latency_ms,http_status FROM probes ORDER BY seq")) {
             while (rs.next()) {

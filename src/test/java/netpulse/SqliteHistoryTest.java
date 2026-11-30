@@ -38,6 +38,8 @@ public final class SqliteHistoryTest {
             Files.writeString(bad,content);
             new History(badDb,bad,2);
             NetPulseTest.require(rejected && count(badDb)==4,"Malformed CSV migration rolls back and can be retried");
+            NetPulseTest.require(history.exportRecent(10).size()==5 && history.exportRecent(10).getFirst().id().equals("legacy"), "SQLite export includes probes outside memory window");
+            NetPulseTest.require(history.exportRecent(1).equals(java.util.List.of(up)), "SQLite export limit and chronological order");
             System.out.println(NetPulseTest.count + " SQLite tests passed");
         } finally {
             try (var paths = Files.walk(tmp)) { for (var p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }

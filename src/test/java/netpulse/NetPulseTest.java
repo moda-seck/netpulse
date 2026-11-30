@@ -100,6 +100,13 @@ public class NetPulseTest {
                     && failedStatus.body().contains("\"consecutiveFailures\":2")
                     && failedStatus.body().contains("\"status\":\"TIMEOUT\""), "HTTP failure count integration");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/history")).build(),HttpResponse.BodyHandlers.ofString()).body().contains("dashboard"),"HTTP history integration");
+            var csvExport = client.send(HttpRequest.newBuilder(URI.create(uri+"/api/export.csv")).build(),HttpResponse.BodyHandlers.ofString());
+            require(csvExport.statusCode()==200 && csvExport.body().startsWith("target_id,timestamp,status,latency_ms,http_status\n") && csvExport.body().contains(",TIMEOUT,500,"), "CSV export with header and failures");
+            require(csvExport.headers().firstValue("Content-Disposition").orElse("").contains("netpulse-probes.csv"), "CSV download filename");
+            var jsonExport = client.send(HttpRequest.newBuilder(URI.create(uri+"/api/export.json")).build(),HttpResponse.BodyHandlers.ofString());
+            require(jsonExport.statusCode()==200 && jsonExport.body().startsWith("[") && jsonExport.body().contains("\"httpStatus\":200"), "JSON export preserves HTTP codes");
+            require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/export.csv")).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==405,"export read-only");
+            require(hist.exportRecent(1).size()==1 && hist.exportRecent(1).getFirst().status()==Result.Status.TIMEOUT,"bounded export ordering");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/")).build(),HttpResponse.BodyHandlers.ofString()).body().contains("NetPulse"),"dashboard resource");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/missing")).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==404,"unknown route");
             require(client.send(HttpRequest.newBuilder(URI.create(uri+"/api/status")).POST(HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString()).statusCode()==405,"read-only API");

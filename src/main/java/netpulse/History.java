@@ -105,6 +105,14 @@ public final class History {
         remember(r);
     }
 
+    /** Bounded export: SQLite can return more than the live memory window. */
+    public synchronized List<Result> exportRecent(int max) throws IOException {
+        if (max < 1 || max > 10_000) throw new IllegalArgumentException("Invalid export limit");
+        if (sqlite != null) return sqlite.exportRecent(max);
+        var snapshot = List.copyOf(rows);
+        return snapshot.subList(Math.max(0, snapshot.size() - max), snapshot.size());
+    }
+
     public synchronized List<Result> recent() {
         return List.copyOf(rows);
     }

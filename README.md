@@ -121,3 +121,7 @@ sqlite3 -header -column data/history.sqlite 'SELECT target_id, status, http_stat
 ```
 
 Le script de tests exécute les 45 tests historiques puis 7 vérifications SQLite (migration, persistance, compteurs, incidents et restauration). La première exécution de Maven nécessite une connexion à Maven Central. Le JAR doit être lancé avec les dépendances dans le classpath ; utiliser `scripts/run.sh`. Les données restent locales, non authentifiées ; ne pas exposer l'interface sur Internet.
+
+### Analyses et export
+
+La navigation latérale donne accès aux services, incidents, analyses et historique. Les statistiques par service (taux de sondes réussies, moyenne et P95 des durées réussies) utilisent la fenêtre en mémoire et ne représentent pas un SLA temporel. Les exports `GET /api/export.csv` et `GET /api/export.json` téléchargent jusqu’aux 10 000 dernières mesures de SQLite, dans leur ordre d’insertion, tous services confondus. Les filtres du tableau d’historique n’affectent pas ces exports. Pour les fixtures CSV, l’export est limité à la fenêtre en mémoire.
