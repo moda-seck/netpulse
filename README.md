@@ -144,6 +144,8 @@ Le serveur écoute sur la boucle locale : ces commandes sont destinées au rése
 - Les taux de réussite sont calculés sur la fenêtre en mémoire, et non sur un SLA temporel. Les exports sont plafonnés à 10 000 mesures et ne suivent pas les filtres du tableau.
 - L'historique SQLite grandit sur disque : une politique de rétention reste à définir. Les alertes sont locales, sans envoi d'e-mail ni webhook.
 
-## Démarche d'apprentissage
+## À propos du projet
 
-Projet de portfolio développé dans le cadre d'un apprentissage de Java, avec assistance IA pour la conception et le code. Les validations locales, la simulation de panne, l'intégration progressive des correctifs et les requêtes SQL ont été réalisées sur macOS. Les captures présentent les mesures de ce laboratoire, pas celles d'une infrastructure de production.
+NetPulse est un projet d'apprentissage appliqué au développement Java, aux réseaux et à l'observabilité. Les validations ont été réalisées sur macOS, sous Docker et avec GitHub Actions. Les captures illustrent un environnement de laboratoire.
+
+La démarche de développement est documentée dans le [guide de contribution et de validation](docs/atelier.md).
