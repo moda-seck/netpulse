@@ -1,6 +1,6 @@
-# NetPulse — TCP service monitoring
+# NetPulse — TCP, HTTP & HTTPS monitoring
 
-NetPulse est un outil de supervision réseau local écrit en Java 21. Il vérifie la disponibilité de services TCP configurés, conserve les résultats et les présente dans un tableau de bord web.
+NetPulse est un outil de supervision réseau local écrit en Java 21. Il vérifie la disponibilité de services TCP, HTTP et HTTPS configurés, conserve les résultats et les présente dans un tableau de bord web.
 
 ## Objectif
 
@@ -17,7 +17,7 @@ bash scripts/test.sh
 bash scripts/run.sh
 ```
 
-Ouvrir <http://127.0.0.1:8080> dans le navigateur. Arrêter avec Ctrl+C. Si le port 8080 est occupé, modifier `server.port` et `target.dashboard` dans `netpulse.properties` avant de relancer.
+Ouvrir <http://127.0.0.1:8080> dans le navigateur. Arrêter avec Ctrl+C. Si le port 8080 est occupé, modifier `server.port` et les ports de `target.dashboard` et `target.dashboard-http` dans `netpulse.properties` avant de relancer.
 
 ## Démonstration : panne et rétablissement
 
@@ -33,7 +33,7 @@ Ouvrir <http://127.0.0.1:8080> dans le navigateur. Arrêter avec Ctrl+C. Si le p
 flowchart TD
   A[Configuration Properties] --> B[Monitor / ordonnanceur]
   B --> C[Pool de threads]
-  C --> D[TcpProbe / Socket]
+  C --> D[TcpProbe / Socket ou HttpProbe / HttpClient]
   D --> E[History / CSV]
   E --> F[Dashboard / HTTP JSON]
   F --> G[Interface web]
@@ -43,7 +43,7 @@ flowchart TD
 |---|---|
 | `Main` | Initialisation de l'application |
 | `Config`, `Target` | Lecture et validation de la configuration |
-| `TcpProbe`, `Result` | Sonde TCP et mesure du résultat |
+| `TcpProbe`, `HttpProbe`, `Result` | Sondes TCP et HTTP(S), mesure et résultat |
 | `Monitor` | Ordonnancement et parallélisme |
 | `History` | Historique, persistance CSV et synchronisation |
 | `Dashboard`, `Json` | API HTTP en lecture seule et encodage JSON |
@@ -58,9 +58,10 @@ check.workers=4
 history.limit=2000
 target.dashboard=127.0.0.1,8080
 target.demo-service=127.0.0.1,9090
+target.dashboard-http=127.0.0.1,8080,http,/
 ```
 
-Une entrée `target.<identifiant>=hôte,port` correspond à un service. Configurer uniquement des services possédés ou explicitement autorisés. Ce logiciel n'effectue pas de découverte de réseau ni de scan de plages d'adresses. Modifier la configuration puis redémarrer le programme ; utiliser un nouveau fichier historique si une cible change d'adresse tout en gardant son identifiant.
+Une entrée `target.<identifiant>=hôte,port` correspond à un service TCP. Pour HTTP(S), utiliser `target.<identifiant>=hôte,port,http,/health` ou `target.<identifiant>=hôte,port,https,/health`. Seuls les statuts 2xx sont considérés UP ; les redirections ne sont pas suivies, les certificats HTTPS sont validés par Java. Les anciens CSV à quatre colonnes restent lisibles ; les nouvelles lignes ajoutent le code HTTP. Configurer uniquement des services possédés ou explicitement autorisés. Ce logiciel n'effectue pas de découverte de réseau ni de scan de plages d'adresses. Modifier la configuration puis redémarrer le programme ; utiliser un nouveau fichier historique si une cible change d'adresse tout en gardant son identifiant.
 
 ## API
 
@@ -77,7 +78,7 @@ Les méthodes autres que GET sont refusées. Le serveur écoute exclusivement su
 
 ## Tests et intégration continue
 
-`bash scripts/test.sh` compile et lance 12 vérifications sans bibliothèque de test supplémentaire : port TCP ouvert/fermé, configuration, validation, mémoire bornée, relecture du CSV, échappement JSON, API et erreurs HTTP. Le workflow `.github/workflows/ci.yml` automatise cette commande lors des pushes et pull requests. Le fichier CI est fourni mais son exécution sur GitHub reste à vérifier après publication.
+`bash scripts/test.sh` compile et lance 25 vérifications sans bibliothèque de test supplémentaire : port TCP ouvert/fermé, configuration, validation, mémoire bornée, relecture du CSV, échappement JSON, API et erreurs HTTP. Le workflow `.github/workflows/ci.yml` automatise cette commande lors des pushes et pull requests. Le fichier CI est fourni mais son exécution sur GitHub reste à vérifier après publication.
 
 ## Conteneur (optionnel, laboratoire Linux)
 
@@ -90,8 +91,8 @@ La boucle locale du serveur impose un accès via le réseau hôte sous Linux. Le
 
 ## Limites et perspectives
 
-- Un port ouvert ne prouve pas que l'application derrière ce port est saine. Les checks HTTP, TLS ou applicatifs sont des extensions possibles.
-- Le temps mesuré est celui d'une tentative de connexion (résolution de nom comprise), pas une latence ICMP. Le timeout socket ne borne pas nécessairement le temps de résolution DNS.
+- Un port ouvert ne prouve pas que l’application est saine. HTTP(S) vérifie le code de réponse, pas le contenu ni la logique métier. La négociation TLS HTTPS utilise la configuration de confiance du JDK ; le test de bout en bout HTTPS reste à réaliser.
+- Le temps mesuré est celui d’une tentative de connexion TCP ou de réception des en-têtes HTTP(S), pas une latence ICMP. Le timeout socket ne borne pas nécessairement le temps de résolution DNS.
 - Les vérifications sont périodiques avec délai fixe après la fin d'un cycle, pas une mesure continue de SLA.
 - L'historique en mémoire est borné ; le CSV sur disque grandit. Une rotation ou une base SQLite est à prévoir en usage durable.
 - Pas d'authentification, d'alertes distantes ni de déploiement distribué. Le serveur est destiné à une démonstration locale.

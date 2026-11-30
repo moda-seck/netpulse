@@ -46,14 +46,44 @@ public class NetPulseTest {
         require(failures.consecutiveFailures("a") == 0 && failures.consecutiveFailures("b") == 1,
                 "failure count reset on recovery");
         require(Json.quote("a\"\n").equals("\"a\\\"\\u000a\""),"JSON escaping");
+        var oldRow = "legacy,2026-01-01T00:00:00Z,UP,4";
+        require(Result.parse(oldRow).httpStatus() == null, "legacy CSV compatibility");
+        var httpRow = new Result("web", Instant.now(), Result.Status.HTTP_ERROR, 12, 503);
+        require(Result.parse(httpRow.csv()).equals(httpRow), "HTTP CSV roundtrip");
+        Files.writeString(configFile, "target.web=127.0.0.1,443,https,/health\n");
+        var secure = Config.load(configFile).targets().getFirst();
+        require(secure.protocol() == Target.Protocol.HTTPS && secure.uri().toString().equals("https://127.0.0.1:443/health"), "HTTPS configuration");
+        var server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/ok", e -> { e.sendResponseHeaders(200, -1); e.close(); });
+        server.createContext("/fail", e -> { e.sendResponseHeaders(503, -1); e.close(); });
+        server.createContext("/redirect", e -> { e.getResponseHeaders().set("Location", "/ok"); e.sendResponseHeaders(302, -1); e.close(); });
+        server.createContext("/slow", e -> {
+            try { Thread.sleep(600); e.sendResponseHeaders(200, -1); }
+            catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+            finally { e.close(); }
+        });
+        server.start();
+        try {
+            var http = new HttpProbe(1500);
+            int webPort = server.getAddress().getPort();
+            var ok = http.check(new Target("web", "127.0.0.1", webPort, Target.Protocol.HTTP, "/ok"), 1500);
+            require(ok.status() == Result.Status.UP && ok.httpStatus() == 200, "HTTP 200 success");
+            var fail = http.check(new Target("web", "127.0.0.1", webPort, Target.Protocol.HTTP, "/fail"), 1500);
+            require(fail.status() == Result.Status.HTTP_ERROR && fail.httpStatus() == 503, "HTTP 503 failure");
+            var redirect = http.check(new Target("web", "127.0.0.1", webPort, Target.Protocol.HTTP, "/redirect"), 1500);
+            require(redirect.status() == Result.Status.HTTP_ERROR && redirect.httpStatus() == 302, "HTTP redirects not followed");
+            var slow = http.check(new Target("web", "127.0.0.1", webPort, Target.Protocol.HTTP, "/slow"), 100);
+            require(slow.status() == Result.Status.TIMEOUT, "HTTP response timeout");
+        } finally { server.stop(0); }
         int httpPort;try(var socket=new ServerSocket(0)){httpPort=socket.getLocalPort();}
-        var cfg = new Config(httpPort,1,500,2,10,List.of(new Target("dashboard","127.0.0.1",httpPort)));
+        var cfg = new Config(httpPort,1,500,2,10,List.of(new Target("dashboard","127.0.0.1",httpPort), new Target("dashboard-http","127.0.0.1",httpPort,Target.Protocol.HTTP,"/")));
         var hist = new History(tmp.resolve("integration.csv"),10);
         try(var monitor=new Monitor(cfg,hist);var web=new Dashboard(cfg,hist,monitor)) {
             web.start(); monitor.cycle();
             var client=HttpClient.newHttpClient(); var uri="http://127.0.0.1:"+httpPort;
             var resp=client.send(HttpRequest.newBuilder(URI.create(uri+"/api/status")).build(),HttpResponse.BodyHandlers.ofString());
             require(resp.statusCode()==200 && resp.body().contains("\"status\":\"UP\""),"HTTP status integration");
+            require(resp.body().contains("\"protocol\":\"HTTP\"") && resp.body().contains("\"httpStatus\":200") && hist.latest().get("dashboard-http").status() == Result.Status.UP, "HTTP monitor and API integration");
             hist.add(new Result("dashboard", Instant.now(), Result.Status.REFUSED, 1));
             hist.add(new Result("dashboard", Instant.now(), Result.Status.TIMEOUT, 500));
             var failedStatus = client.send(HttpRequest.newBuilder(URI.create(uri + "/api/status")).build(),

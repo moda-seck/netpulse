@@ -18,8 +18,12 @@ public record Config(int port, int intervalSeconds, int timeoutMs, int workers, 
         for (String name : p.stringPropertyNames().stream().sorted().toList()) {
             if (!name.startsWith("target.")) continue;
             String[] fields = p.getProperty(name).split(",", -1);
-            if (fields.length != 2) throw new IllegalArgumentException("Expected host,port for " + name);
-            var t = new Target(name.substring(7), fields[0].trim(), Integer.parseInt(fields[1].trim()));
+            if (fields.length != 2 && fields.length != 4)
+                throw new IllegalArgumentException("Expected host,port or host,port,protocol,path for " + name);
+            var t = fields.length == 2
+                ? new Target(name.substring(7), fields[0].trim(), Integer.parseInt(fields[1].trim()))
+                : new Target(name.substring(7), fields[0].trim(), Integer.parseInt(fields[1].trim()),
+                    Target.Protocol.valueOf(fields[2].trim().toUpperCase(Locale.ROOT)), fields[3].trim());
             if (!ids.add(t.id())) throw new IllegalArgumentException("Duplicate target ID");
             targets.add(t);
         }

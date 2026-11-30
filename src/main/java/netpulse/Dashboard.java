@@ -23,6 +23,8 @@ public final class Dashboard implements AutoCloseable {
                         "{\"id\":" + Json.quote(t.id())
                         + ",\"host\":" + Json.quote(t.host())
                         + ",\"port\":" + t.port()
+                        + ",\"protocol\":" + Json.quote(t.protocol().name())
+                        + ",\"path\":" + Json.quote(t.path())
                         + ",\"consecutiveFailures\":" + history.consecutiveFailures(t.id())
                         + ",\"latest\":" + (latest.containsKey(t.id())
                                 ? Json.result(latest.get(t.id())) : "null")

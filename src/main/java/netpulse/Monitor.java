@@ -11,15 +11,18 @@ public final class Monitor implements AutoCloseable {
     private final ExecutorService workers;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private final TcpProbe probe = new TcpProbe();
+    private final HttpProbe httpProbe;
     private volatile String error = "";
     public Monitor(Config config, History history) {
         this.config = config; this.history = history;
+        httpProbe = new HttpProbe(config.timeoutMs());
         workers = Executors.newFixedThreadPool(config.workers());
     }
     public void start() { timer.scheduleWithFixedDelay(this::cycle, 0, config.intervalSeconds(), TimeUnit.SECONDS); }
     void cycle() {
         try {
-            var tasks = config.targets().stream().<Callable<Result>>map(t -> () -> probe.check(t, config.timeoutMs())).toList();
+            var tasks = config.targets().stream().<Callable<Result>>map(t -> () -> t.protocol() == Target.Protocol.TCP
+                    ? probe.check(t, config.timeoutMs()) : httpProbe.check(t, config.timeoutMs())).toList();
             error = "";
             for (var future : workers.invokeAll(tasks)) {
                 var r = future.get();

@@ -14,6 +14,6 @@ final class Json {
         return out.append('"').toString();
     }
     static String result(Result r) {
-        return "{\"id\":" + quote(r.id()) + ",\"timestamp\":" + quote(r.timestamp().toString()) + ",\"status\":" + quote(r.status().name()) + ",\"latencyMs\":" + r.latencyMs() + "}";
+        return "{\"id\":" + quote(r.id()) + ",\"timestamp\":" + quote(r.timestamp().toString()) + ",\"status\":" + quote(r.status().name()) + ",\"latencyMs\":" + r.latencyMs() + ",\"httpStatus\":" + r.httpStatus() + "}";
     }
 }
